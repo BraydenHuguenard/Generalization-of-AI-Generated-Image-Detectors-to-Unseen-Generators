@@ -222,3 +222,7 @@ __marimo__/
 # Experiment outputs
 results/
 *.pt
+
+# Pre-resized image cache (data_cache.py) and PACE logs
+cache/
+logs/
