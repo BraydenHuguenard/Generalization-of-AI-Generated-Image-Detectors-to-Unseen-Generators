@@ -42,6 +42,7 @@ def main():
     p.add_argument("--max-eval", type=int, default=None)
     p.add_argument("--blur-per-class", type=int, default=2000)
     p.add_argument("--redo-blur-eval", action="store_true")
+    p.add_argument("--arch", default="resnet50")
     a = p.parse_args()
     R = Path(a.results); R.mkdir(parents=True, exist_ok=True)
     here = Path(__file__).resolve().parent
@@ -49,7 +50,7 @@ def main():
     sh(here / "data_cache.py", "--cache", a.cache)
 
     common = ["--epochs", a.epochs, "--batch-size", a.batch_size, "--workers", a.workers,
-              "--cache", a.cache]
+              "--cache", a.cache, "--arch", a.arch]
     if a.max_train:
         common += ["--max-train", a.max_train]
     if a.max_eval:

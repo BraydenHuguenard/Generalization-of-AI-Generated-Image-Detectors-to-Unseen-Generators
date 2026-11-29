@@ -51,6 +51,7 @@ def parse_args(argv=None):
     p.add_argument("--cache", default=os.environ.get("DEFACTIFY_CACHE", "cache"))
     p.add_argument("--out", type=str, default=None, help="output dir (default results/holdout_<ids>)")
     p.add_argument("--no-resume", action="store_true", help="ignore an existing last.pt")
+    p.add_argument("--arch", choices=["resnet50", "vit_small"], default="resnet50")
     return p.parse_args(argv)
 
 
@@ -62,7 +63,10 @@ def get_device():
     return torch.device("cpu")
 
 
-def build_model(pretrained=True):
+def build_model(arch="resnet50", pretrained=True):
+    if arch == "vit_small":
+        import timm
+        return timm.create_model("vit_small_patch16_224", pretrained=pretrained, num_classes=1)
     w = models.ResNet50_Weights.IMAGENET1K_V2 if pretrained else None
     model = models.resnet50(weights=w)
     model.fc = nn.Linear(model.fc.in_features, 1)
@@ -70,8 +74,12 @@ def build_model(pretrained=True):
 
 
 def load_run_model(run_dir, device):
-    model = build_model(pretrained=False)
-    model.load_state_dict(torch.load(Path(run_dir) / "best.pt", map_location="cpu"))
+    run_dir = Path(run_dir)
+    arch = "resnet50"                      # old ResNet runs have no "arch" key
+    if (run_dir / "metrics.json").exists():
+        arch = json.loads((run_dir / "metrics.json").read_text())["config"].get("arch", "resnet50")
+    model = build_model(arch, pretrained=False)
+    model.load_state_dict(torch.load(run_dir / "best.pt", map_location="cpu"))
     return model.to(device).eval()
 
 
@@ -146,7 +154,7 @@ def main(argv=None):
     val_dl = make_loader(val, args.batch_size * 2, False, args.workers)
     test_dl = make_loader(test, args.batch_size * 2, False, args.workers)
 
-    model = build_model().to(device)
+    model = build_model(args.arch).to(device)
     # real images are a minority of train (1 real : 4-5 fake), so weight the classes
     n_real, n_fake = int((train.y == 0).sum()), int((train.y == 1).sum())
     criterion = nn.BCEWithLogitsLoss(pos_weight=torch.tensor([n_real / max(n_fake, 1)], device=device))

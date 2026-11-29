@@ -1,5 +1,6 @@
 torch
 torchvision
+timm
 datasets
 pillow
 numpy
