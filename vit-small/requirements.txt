@@ -1,0 +1,8 @@
+torch
+torchvision
+timm
+datasets
+pillow
+numpy
+scikit-learn
+matplotlib

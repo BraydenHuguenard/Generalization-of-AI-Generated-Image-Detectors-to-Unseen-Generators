@@ -1,0 +1,186 @@
+\documentclass{article} % For LaTeX2e
+\usepackage{iclr2025_conference,times}
+
+% Optional math commands from https://github.com/goodfeli/dlbook_notation.
+\input{math_commands.tex}
+
+\usepackage{hyperref}
+\usepackage{url}
+\usepackage{graphicx}
+
+
+\title{Generalization of AI-Generated Image Detectors to Unseen Generators}
+
+\author{Kylie Self, Brayden Huguenard, \& Isaiah Kenny}
+
+\newcommand{\fix}{\marginpar{FIX}}
+\newcommand{\new}{\marginpar{NEW}}
+
+\iclrfinalcopy
+\begin{document}
+
+\maketitle
+
+\section{Introduction}
+
+\hspace{5mm} In today’s age, there are a variety of AI image generator models. With new models and advancements continuously being released, the quality of generated images is improving, making it increasingly difficult to distinguish between real and AI-generated images. A significant challenge is whether image detectors can identify AI-generated content produced by generators that were not represented in their training data.
+
+\hspace{5mm} For our project, we will investigate how image detectors perform when classifying images as real or AI-generated, focusing on the ability to generalize to unseen image generators. We will compare two CNN-based architectures and a Vision Transformer to determine whether model architecture affects this ability to generalize. Each detector will be trained on a subset of generators, then evaluated on both familiar generators and completely unseen generators. The model inputs will be RGB images, and the output will be a probability that the image is AI-generated.
+
+\hspace{5mm} Through this, we will investigate how detection performance changes across seen and unseen generators and whether these changes differ between CNN and Transformer-based architectures. We also hope to explore what artifacts the models pick up on, common failure cases, and how the models perform across different generations or versions of image generator models. This will allow us to understand whether image detectors are learning general characteristics or relying on specific artifacts in AI-generated images. Figure~\ref{fig:generalization_pipeline} summarizes this process.
+
+\begin{figure}[h]
+    \centering
+    \includegraphics[width=0.8\textwidth]{figures/teaser_generalization_pipeline.png}
+    \caption{Overview of the evaluation pipeline. In each leave-one-generator-out trial, one generator is excluded from training and validation. ResNet-50, ConvNeXt-Tiny, and ViT-Small/16 are trained on the remaining generators and evaluated on both seen and held-out generators to measure the generalization gap.}
+    \label{fig:generalization_pipeline}
+\end{figure}
+
+
+\section{Related Work}
+
+\hspace{5mm} AI-generated image detection has been studied extensively using a variety of approaches, but generalization to generators that were unseen during training remains a challenge [4, 5, 11]. Many early detectors were trained on images from a subset of generators. While they performed well on generators represented in the training data, their performance degraded when evaluated on other generators [10]. However, prior work using an ImageNet-pretrained ResNet-50 demonstrated that a binary detector trained using images from a single generator could still generalize to several unseen generators [7], providing an important baseline for cross-generator detection.
+
+\hspace{5mm} Several works address this directly. Some works approach generalization as an adaptation problem, where a detector is adapted to an unseen generator using only a limited number of examples [8]. Others look for specific artifacts that are persistent across generators, such as spectral traces, which vary between generators and image resolutions [4]. Another line of work focuses on the training data itself, demonstrating that detectors may learn shortcuts such as content type and resolution rather than true generator artifacts [1]. Additionally, research has shown that training on a larger and more diverse set of generators improves generalization and robustness [5, 9]. Finally, newer benchmarks, such as the Visual Counter Turing Test (VCT2), have been proposed to better measure how well a detector performs across generators as they improve over time [3, 9].
+
+\hspace{5mm} Our project differs from these in that we are not proposing a new detection architecture or training method, but rather analyzing how detectors trained on a subset of generators behave when tested on both seen and unseen generators. We will use ResNet-50, based on the residual network architecture that introduced skip connections to support the training of deep neural networks [2], as our CNN baseline. We will also compare CNN and Transformer-based architectures to investigate whether model architecture affects this generalization. We will focus on the performance patterns that emerge and how they vary across generators and detector architectures. We will also examine sensitivity to image degradation and overlap between generator families.
+
+\section{Problem Decomposition \& Technical Approach}
+
+\hspace{5mm} We treat AI-generated image detection as a binary image classification problem. Given an RGB image $x$, the model predicts whether the image is real $(y=0)$ or AI-generated $(y=1)$. Images are resized to $224\times 224$, normalized, and augmented with random horizontal flipping during training. Our baseline detector is a ResNet-50 initialized with ImageNet-pretrained weights and fine-tuned with a binary classification head, using class-weighted binary cross-entropy loss.
+
+\hspace{5mm} Our primary evaluation follows a leave-one-generator-out protocol. In each trial, one generator is withheld from both training and validation and introduced only during final testing. This allows us to compare performance on generators seen during training against performance on a completely unseen generator. To determine whether the observed generalization patterns hold across generators, we will also evaluate ViT-Small/16 and ConvNeXt-Tiny using identical splits and training procedures. We will report accuracy, precision, recall, F1 score, and ROC-AUC, with an emphasis on unseen-generator ROC-AUC and recall. As an indicator of cross-generator generalization, we will additionally measure the gap between seen and unseen generator performance, calculated as the seen score minus the unseen score. Beyond this protocol, we will evaluate each trained detector on blurred, grayscale, JPEG-compressed, and noise-corrupted versions of the test images and run a family-level holdout in which all Stable Diffusion variants are withheld together.
+
+\hspace{5mm} Our experiments are guided by three hypotheses based on differences in model architecture, image characteristics, and generator families:
+
+\hspace{5mm} \textbf{H1 (Architecture).} We expect the choice of detector architecture to impact cross-generator generalization, with ConvNeXt-Tiny and ViT-Small/16 potentially showing smaller seen-versus-unseen performance gaps than ResNet-50. ResNet-50 relies on small, local convolutional receptive fields, which makes it well suited to picking up low-level pixel patterns that are specific to the generators it was trained on and thus prone to overfitting on them. In contrast, ViT-Small/16's global self-attention operates on patches and can relate information across the whole image, making it less tied to local texture and more able to capture broader inconsistencies. ConvNeXt retains a convolutional structure but uses larger kernels and a more modern design and training recipe, which may give it a wider effective receptive field and better learned features than ResNet-50. We therefore expect both to be less reliant on generator-specific pixel shortcuts, though not necessarily to the same degree. If this holds, it would suggest that architectural design, and not just training data, plays a meaningful role in cross-generator generalization.
+
+\hspace{5mm} \textbf{H2 (Image degradation).} We expect image degradation to reduce performance, especially on unseen generators, if the detectors rely on high-frequency signals. Image generators can leave behind subtle patterns from processes such as upsampling, and detectors may learn these patterns instead of more general features. Gaussian blur and JPEG compression remove fine details, while grayscale conversion removes color information that the models may use. To test this, we will train each detector on clean images and evaluate it on blurred, grayscale, JPEG-compressed, and noise-corrupted test images. A large drop in performance would suggest that the detector relies on low-level artifacts, while a smaller drop would indicate that it is more robust to these changes.
+
+\hspace{5mm} \textbf{H3 (Generator family).} We expect generalization to be stronger when the training data includes generators from the same family as the held-out generator. To test this, we will withhold Stable Diffusion 2.1, XL, and 3 together and train the detector only on DALL-E 3, Midjourney v6, and real images. Stable Diffusion variants share parts of their architecture, representations, and training data, so they may also produce similar artifacts. Training on one variant could therefore help the detector recognize another. If performance is lower when the entire Stable Diffusion family is excluded, it would suggest that some of the apparent generalization in the individual holdout tests comes from similarities between related generators.
+
+\section{Experiments \& Results}
+
+\subsection{Experimental Setup}
+
+\hspace{5mm} We used ResNet-50 for our baseline measurement. ResNet was originally introduced by He et al. (2016) [2], while Wang et al. (2020) [7] demonstrated that a ResNet-50-based binary classifier trained to distinguish real from generated images could generalize to images from unseen generators. Our baseline follows this general approach, but we trained and evaluated the model using our own dataset splits, preprocessing, and set of seen and unseen generators.
+
+\hspace{5mm} For the dataset, we used the Defactify Image Dataset [6], which contains real images from MS COCO and synthetic images generated by Stable Diffusion 2.1, Stable Diffusion XL, Stable Diffusion 3, DALL-E 3, and Midjourney v6. The dataset contains 96,000 images spread across training, validation, and test splits.
+
+\hspace{5mm} We performed baseline testing by running five experiments, each with one of the five generators excluded from the training data. The excluded generator represents the unseen test distribution, while the remaining four generators represent the seen distribution. The validation set also excludes the held-out generator, preventing information from the unseen generator from being learned. The complete test split is used for final evaluation. This setup allows us to measure whether the detector learns general characteristics of AI-generated images or features that are specific to the generators used during training.
+
+\hspace{5mm} For each experiment, we initialized ResNet-50 with ImageNet-1K V2 pretrained weights and replaced its final classification layer with a single-output binary classifier. All model parameters were fine-tuned for five epochs using a batch size of 64, a learning rate of $0.0001$, a weight decay of $0.0001$, an input image size of $224 \times 224$, and a starting random seed of 0. We resized, randomly flipped horizontally, converted to tensors, and normalized training images. Validation and test images used the same resizing and normalization without random augmentation.
+
+\hspace{5mm} We trained the model using a class-weighted binary cross-entropy loss to account for the greater number of AI-generated images, the AdamW optimizer, and a cosine annealing learning-rate schedule. The best checkpoint was selected using ROC-AUC on the seen-generator validation set. We recorded accuracy, precision, recall, F1 score, and ROC-AUC and separated the final test results into seen and unseen generators.
+
+\subsection{ResNet-50 Baseline Results}
+
+\hspace{5mm} Table~\ref{tab:resnet_results} presents the ResNet-50 results for each held-out generator. Performance on the seen generators was strong, with an average accuracy of $91.89\%$, an average F1 score of $94.65\%$, and an average ROC-AUC of $99.44\%$. In comparison, the average unseen-generator accuracy was $74.31\%$, the average F1 score was $59.67\%$, and the average ROC-AUC was $91.10\%$.
+
+\begin{table}[h]
+    \centering
+    \small
+    \resizebox{\textwidth}{!}{
+    \begin{tabular}{c|ccc|ccc}
+        \hline
+        Held-Out Generator & \multicolumn{3}{c|}{Seen Generators} & \multicolumn{3}{c}{Unseen Generator} \\
+         & Accuracy & F1 & ROC-AUC & Accuracy & F1 & ROC-AUC \\
+        \hline
+        Stable Diffusion 2.1 & 94.77 & 96.63 & 99.57 & 82.09 & 78.42 & 97.53 \\
+        Stable Diffusion XL & 91.42 & 94.35 & 99.33 & 94.39 & 94.12 & 99.55 \\
+        Stable Diffusion 3 & 92.43 & 95.04 & 99.55 & 79.97 & 75.11 & 96.85 \\
+        DALL-E 3 & 88.19 & 92.04 & 99.15 & 51.85 & 8.07 & 67.49 \\
+        Midjourney v6 & 92.66 & 95.20 & 99.61 & 63.26 & 42.64 & 94.07 \\
+        \hline
+        Average & 91.89 & 94.65 & 99.44 & 74.31 & 59.67 & 91.10 \\
+        \hline
+    \end{tabular}}
+    \caption{ResNet-50 performance on seen and unseen image generators. All values are percentages. The held-out generator was excluded from training and validation and treated as unseen during testing.}
+    \label{tab:resnet_results}
+\end{table}
+
+\hspace{5mm} The seen and unseen test groups have different class proportions. The seen group contains the real test images together with images from four generators, while the unseen group contains the real test images together with images from only the held-out generator. Accuracy, precision, and F1 are affected by this difference in class balance and thus should not be seen as perfectly comparable. ROC-AUC and recall provide additional measures of how well performance transfers to each held-out generator.
+
+\hspace{5mm} Figure~\ref{fig:unseen_accuracy_recall} compares the accuracy and recall obtained on each unseen generator. Performance varied substantially depending on which generator was excluded from training. The model generalized best to Stable Diffusion XL, achieving an accuracy of $94.4\%$ and recall of $89.8\%$. Stable Diffusion 2.1 and Stable Diffusion 3 produced slightly worse unseen accuracies of $82.1\%$ and $80.0\%$, respectively. The worst performance occurred for DALL-E 3, where accuracy was $51.9\%$ and recall was nearly zero at $4.2\%$.
+
+\hspace{5mm} The first three generators are all types of Stable Diffusion models. When one Stable Diffusion version is held out, the model is still trained on the other two versions and could encounter related generation artifacts during training. This similarity could help explain why performance on the three Stable Diffusion holdouts is stronger than performance on DALL-E 3 and Midjourney v6. However, this will require additional experimentation in which all Stable Diffusion models are excluded from training.
+
+\begin{figure}[h]
+    \centering
+    \includegraphics[width=\textwidth]{figures/unseen_accuracy_recall.png}
+    \caption{ResNet-50 accuracy and recall on each unseen generator. Each result comes from a separate trial in which the named generator was excluded from training.}
+    \label{fig:unseen_accuracy_recall}
+\end{figure}
+
+\hspace{5mm} Figure~\ref{fig:holdout4_confusion} examines the poor performance on DALL-E 3 in more detail. The detector correctly classified most images from the seen generators, but it classified $7{,}183$ of the $7{,}500$ unseen DALL-E 3 images as real. This indicates that the model learned features that transferred poorly to DALL-E 3.
+
+\begin{figure}[h]
+    \centering
+    \includegraphics[width=\textwidth]{figures/holdout4_confusion_matrices.png}
+    \caption{Confusion matrices for the ResNet-50 trial with DALL-E 3 held out. The model performs well on generators represented during training but misclassifies most DALL-E 3 images as real.}
+    \label{fig:holdout4_confusion}
+\end{figure}
+
+\hspace{5mm} Midjourney v6 also produced a large generalization gap. The model achieved an unseen accuracy of $63.26\%$, an F1 score of $42.64\%$, and a recall of $27.31\%$. However, its ROC-AUC remained relatively high at $94.07\%$. The high ROC-AUC indicates that Midjourney v6 images generally appeared more AI-like to the model than real images did. However, the predicted probability of being real was still greater than the probability of being AI-generated for many of the images, causing them to be incorrectly classified as real.
+
+\hspace{5mm} The unseen results also show a large difference between precision and recall. Across the five experiments, the average unseen precision was $96.60\%$, while the average unseen recall was only $49.37\%$. This means that when the model predicted that an unseen image was AI-generated, it was usually correct. However, it frequently classified AI-generated images as real, especially for DALL-E 3 and Midjourney v6.
+
+\hspace{5mm} Overall, the ResNet-50 baseline performs well on generators represented during training, but its performance on unseen generators varies. It performs best on Stable Diffusion variants when held out, suggesting that training on related generators may improve performance on the held-out generator. The weaker results for DALL-E 3 and Midjourney v6 show that strong performance on seen generators does not guarantee high accuracy on unseen ones. These results establish a baseline for our remaining experiments, which will examine how detector architecture, image degradation, and generator-family overlap affect generalization.
+
+
+\section{Next Steps}
+
+\hspace{5mm} Over the next month, we will evaluate ViT-Small/16 and ConvNeXt-Tiny to test Hypothesis 1: whether modern architectures reduce the seen-versus-unseen generalization gaps. Next, we will introduce image degradations like blurring and compression to test Hypothesis 2: whether detectors depend on fragile high-frequency pixel artifacts. Finally, we will run family-level holdout experiments excluding all Stable Diffusion variants to test Hypothesis 3: whether related generators share traits a detector can pick up on. We will also calibrate the classification threshold to improve recall on DALL-E 3 and Midjourney v6.
+
+\hspace{5mm} By mid-November, we will complete model training and the holdout experiments. By late November, we will finish the image-degradation tests and error analysis. We will submit the final report on December 4 and present our poster on December 7.
+
+\hspace{5mm} Throughout the process, we may encounter compute bottlenecks, which we will try to address with automatic mixed-precision (AMP) training. Our results may also differ from what we predicted. If that happens, we will investigate whether the differences are caused by model sensitivity, hyperparameter choices, or meaningful patterns in the data.
+
+\hspace{5mm} We will judge the project’s success in two ways. First, we aim to clearly quantify how detector architecture, generator family, and high-frequency image artifacts affect performance on unseen generators. Second, we hope the experiments reveal useful patterns, such as consistent failure cases or unexpected differences between models, that help explain when and why these detectors generalize.
+
+
+\newpage
+
+\begin{thebibliography}{11}
+
+\bibitem{fabrizio2025}
+Guillaro, F., Zingarini, G., Usman, B., Sud, A., Cozzolino, D., \& Verdoliva, L. (2024). A Bias-Free Training Paradigm for More General AI-generated Image Detection. \textit{arXiv preprint arXiv:2412.17671}.
+
+\bibitem{he2016resnet}
+He, K., Zhang, X., Ren, S., \& Sun, J. (2016). Deep Residual Learning for Image Recognition. In \textit{Proceedings of the IEEE Conference on Computer Vision and Pattern Recognition (CVPR)}, 770--778.
+
+\bibitem{imanpour2024}
+Imanpour, N., Borah, A., Bajpai, S., Ghosh, S., Reddy Sankepally, S., Md Abdullah, H., Kosaraju, N., Dixit, S., Aziz, A., Biswas, S., Jain, V., Chadha, A., Wang, S., Sheth, A., \& Das, A. (2024). The Visual Counter Turing Test (VCT2): A Benchmark for Evaluating AI-Generated Image Detection and the Visual AI Index (VAI). \textit{arXiv preprint arXiv:2411.16754}.
+
+\bibitem{karageorgiou2024}
+Karageorgiou, D., Papadopoulos, S., Kompatsiaris, I., \& Gavves, E. (2024). Any-Resolution AI-Generated Image Detection by Spectral Learning. \textit{arXiv preprint arXiv:2411.19417.}
+
+\bibitem{park2025}
+Park, J., \& Owens, A. (2025).
+Community Forensics: Using Thousands of Generators to Train Fake Image Detectors.
+In \textit{Proceedings of the IEEE/CVF Conference on Computer Vision and Pattern Recognition (CVPR)}, 8245--8257.
+
+\bibitem{roy2026}
+Roy, R., Aziz, A., Bajpai, S., Imanpour, N., Singh, G., Biswas, S., Wanaskar, K., Patwa, P., Ghosh, S., Dixit, S., Pal, N. R., Rawte, V., Garimella, R., Das, A., Sheth, A., Jena, G., Sharma, V., Reganti, A. N., Jain, V., \& Chadha, A. (2026).
+A Comprehensive Dataset for Human vs. AI Generated Image Detection.
+\textit{arXiv preprint arXiv:2601.00553}.
+
+\bibitem{wang2020}
+Wang, S.-Y., Wang, O., Zhang, R., Owens, A., \& Efros, A. A. (2020). CNN-Generated Images Are Surprisingly Easy to Spot... for Now. In \textit{Proceedings of the IEEE/CVF Conference on Computer Vision and Pattern Recognition (CVPR)}, 8695--8704.
+
+\bibitem{wu2025}
+Wu, S., Liu, J., Li, J., \& Wang, Y. (2025). Few-Shot Learner Generalizes Across AI-Generated Image Detection. \textit{arXiv preprint arXiv:2501.08763.}
+
+\bibitem{yan2024wildfake}
+Yan, H., \& Zhang, J. (2024). WildFake: A Large-scale Challenging Dataset for AI-Generated Images Detection. \textit{arXiv preprint arXiv:2402.11843}.
+
+\bibitem{yan2024sanity}
+Yan, S., Li, O., Cai, J., Hao, Y., Jiang, X., Hu, Y., \& Xie, W. (2024). A Sanity Check for AI-generated Image Detection. \textit{arXiv preprint arXiv:2406.19435.}
+
+\bibitem{zhu2023}
+Zhu, M., Chen, H., Huang, M., Li, W., Hu, H., Hu, J., \& Wang, Y. (2023). GenDet: Towards Good Generalizations for AI-Generated Image Detection. \textit{arXiv preprint arXiv:2312.08880}.
+
+
+\end{thebibliography}
+
+\end{document}
